@@ -59,9 +59,6 @@ mkdir .tools, models, logs -Force       # Windows, PowerShell
 mkdir -p .tools models logs             # Mac, Linux, Git Bash
 ```
 
-**API key:** an empty `API_KEY=` in `.env` is filled with a new key. If the script says "Add your API key", yours is too short: write one with at
-least 16 letters or numbers into `.env`, or leave it empty, and run the same command again.
-
 The other commands (on Windows `run start` and so on):
 
 | Command | |
@@ -81,6 +78,22 @@ With a card the handwriting model runs on it and OCR on the processor, so that 4
 as well. After each deploy: `uv pip uninstall onnxruntime`, `uv pip install "onnxruntime-gpu[cuda,cudnn]"`, and `USE_CUDA=true` in `.env`.
 
 To see the service in the terminal instead: `./run.sh stop`, then `.venv/bin/python -m app.main`; Ctrl+C stops it.
+
+### API key
+
+Other programs need this key to use the API. It is in the file `.env`, in the line `API_KEY=`. **You do not have to make it yourself:** when the
+line is empty, `deploy`, `start` and `restart` fill in a new one.
+
+| | Mac, Linux | Windows (PowerShell or Command Prompt) |
+|---|---|---|
+| See your key | `grep '^API_KEY' .env` | `findstr /b API_KEY .env` |
+| Make a key yourself | `openssl rand -hex 32` | `.venv\Scripts\python -c "import secrets; print(secrets.token_hex(32))"` |
+| Open the file to paste it | `nano .env` | `notepad .env` |
+| Use the new key | `./run.sh restart` | `.\run restart` |
+
+The line then looks like this, without spaces: `API_KEY=paste-the-key-here`. A key needs at least 16 letters or numbers; if it is shorter, the script
+says "Add your API key". After a change the old key stops working, so put the new one into every program that uses the API.
+Give it only to people who may use the API, and never put `.env` on GitHub.
 
 ## Dashboard
 
