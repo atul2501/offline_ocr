@@ -23,6 +23,17 @@ the service. This needs the internet once; afterwards everything works offline. 
 
 The details go to `logs/deploy.log`. If the internet breaks, run the same command again: it goes on where it stopped.
 
+The script makes the folders `.tools`, `models` and `logs` itself. If your computer asks for them or says `cannot create directory`, make
+them by hand in the project folder and run deploy again:
+
+```powershell
+mkdir .tools, models, logs -Force       # Windows, PowerShell
+```
+
+```bash
+mkdir -p .tools models logs             # Mac, Linux, Git Bash
+```
+
 The other commands (on Windows `run start` and so on):
 
 | Command | |
