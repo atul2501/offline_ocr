@@ -8,14 +8,15 @@
 #   ./run.sh status
 #   ./run.sh logs       follow the log, Ctrl+C to leave
 #
-# On Windows run it in Git Bash or WSL. Everything is kept in this folder; delete the folder and it is gone.
+# On Windows: "run deploy" and so on (run.cmd), or this file in Git Bash or WSL. Everything is kept in this folder; delete the folder and it is gone.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")"
 
 WHEELS=https://abetlen.github.io/llama-cpp-python/whl
 PID_FILE=logs/service.pid
 OUT=logs/service.out
-export UV_PYTHON_INSTALL_DIR=$PWD/.tools/python
+LOG=logs/deploy.log
+export UV_PYTHON_INSTALL_DIR=$PWD/.tools/python UV_CACHE_DIR=$PWD/.tools/cache
 PY=.venv/bin/python
 OS=$(uname -s)
 case $OS in MINGW*|MSYS*|CYGWIN*) OS=Windows PY=.venv/Scripts/python.exe ;; esac
@@ -23,12 +24,66 @@ case $OS in MINGW*|MSYS*|CYGWIN*) OS=Windows PY=.venv/Scripts/python.exe ;; esac
 say() { printf '\033[1m==> %s\033[0m\n' "$*"; }
 die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
 
+# ---------------------------------------------------------------- progress
+
+DONE=0 STEP="" PAINTER="" NOTES="" CANCELLED=""
+exec 3>&1                                  # the terminal, while the output of a step goes to the log
+
+bar() {                                    # PERCENT TEXT
+  if [ -t 3 ]; then
+    local full=$(($1 / 4))
+    printf '\r\033[K[%s%s] %3d%%  %d:%02d  %s' "$(printf '%*s' "$full" '' | tr ' ' '#')" "$(printf '%*s' $((25 - full)) '' | tr ' ' '.')" "$1" $((SECONDS / 60)) $((SECONDS % 60)) "$2" >&3
+  else
+    printf '%3d%%  %s\n' "$1" "$2" >&3
+  fi
+}
+
+paint() {                                  # moves the bar from DONE towards UNTIL while the downloads fill FOLDER up to MB
+  local until=$1 folder=$2 mb=$3 now at=$DONE
+  while kill -0 $$ 2>/dev/null; do
+    now=$(du -sk "$folder" 2>/dev/null | cut -f1 || true)
+    now=$((DONE + (until - DONE) * ${now:-0} / 1024 / mb))
+    [ "$now" -lt "$until" ] || now=$((until - 1))
+    [ "$now" -le "$at" ] || at=$now
+    bar "$at" "$STEP"
+    sleep 1
+  done
+}
+
+unpaint() {
+  [ -z "$PAINTER" ] || { kill "$PAINTER" && wait "$PAINTER"; } 2>/dev/null || true
+  PAINTER=""
+}
+
+step() {                                   # UNTIL FOLDER MB TEXT COMMAND...
+  local until=$1 folder=$2 mb=$3 result
+  STEP=$4
+  shift 4
+  bar "$DONE" "$STEP"
+  if [ -t 3 ]; then paint "$until" "$folder" "$mb" & PAINTER=$!; fi
+  "$@" >>"$LOG" 2>&1
+  result=$?
+  unpaint
+  DONE=$until
+  return $result
+}
+
+note() { NOTES="$NOTES$*"$'\n'; }           # shown under the bar at the end
+
+stopped() {                                # leaving before 100%
+  exec >&3 2>&1                            # the step that failed may still write to the log
+  unpaint
+  printf '\n' >&3
+  say "Stopped at: $STEP"
+  [ -n "$CANCELLED" ] || tail -15 "$LOG"
+  say "Run ./run.sh deploy again: it goes on where it stopped. The whole log is in $LOG"
+}
+
 # ---------------------------------------------------------------- set up
 
 get_uv() {                                 # uv brings its own Python, so none has to be installed
   UV=$(command -v uv || echo "$PWD/.tools/uv")
   [ -x "$UV" ] && return
-  say "Getting uv, the installer for Python and packages"
   if command -v curl >/dev/null; then curl -LsSf https://astral.sh/uv/install.sh; else wget -qO- https://astral.sh/uv/install.sh; fi |
     env UV_UNMANAGED_INSTALL="$PWD/.tools" sh
   [ -x "$UV" ] || UV=$UV.exe
@@ -48,48 +103,63 @@ cuda_libraries() {                         # they come as packages: tell the sys
   done
 }
 
+environment() {
+  "$PY" -c "" 2>/dev/null && return        # none yet, or copied here from another computer
+  rm -rf .venv
+  "$UV" venv --python 3.11 .venv
+}
+
 engine() {                                 # llama-cpp-python runs the handwriting model
-  local cuda
   if [ "$OS" = Darwin ]; then
     pip llama-cpp-python==0.3.38 --extra-index-url $WHEELS/metal
     return
   fi
-  cuda=$(cuda_version)
-  if [ "${cuda:-0}" -ge 12 ]; then
-    say "NVIDIA card found: getting the CUDA build, about 2.5 GB"
+  if [ "${CUDA:-0}" -ge 12 ]; then
     pip llama-cpp-python==0.3.37 --only-binary llama-cpp-python --extra-index-url $WHEELS/cu124 &&
-      pip "nvidia-cublas-cu12>=12.4,<13" "nvidia-cuda-runtime-cu12>=12.4,<13" && return
-    say "The CUDA build does not fit this system (Linux needs glibc 2.35, e.g. Ubuntu 22.04). Using the processor instead"
-  elif [ -n "$cuda" ]; then
-    say "The NVIDIA driver is too old for CUDA 12. Using the processor; update the driver and run deploy again to use the card"
+      pip "nvidia-cublas-cu12>=12.4,<13" "nvidia-cuda-runtime-cu12>=12.4,<13" "nvidia-cuda-nvrtc-cu12>=12.4,<13" && return
+    note "The CUDA build does not fit this system (Linux needs glibc 2.35, e.g. Ubuntu 22.04). Using the processor instead"
+  elif [ -n "$CUDA" ]; then
+    note "The NVIDIA driver is too old for CUDA 12. Using the processor; update the driver and run deploy again to use the card"
   fi
   pip llama-cpp-python==0.3.38 --only-binary llama-cpp-python --extra-index-url $WHEELS/cpu
 }
 
-setup() {
+tested_engine() {
+  local place
+  engine && cuda_libraries && place=$("$PY" -c "import llama_cpp as l; print('graphics card' if l.llama_supports_gpu_offload() else 'processor')") &&
+    note "The handwriting model runs on the $place" && return
+  "$UV" pip uninstall --python "$PY" llama-cpp-python || true          # half an engine would break the service
+  note "WARNING: no handwriting model on this computer, see $LOG. Digital and scanned files work"
+}
+
+settings() {
+  [ ! -f .env ] || return 0
+  (umask 077; sed "s|^API_KEY=.*|API_KEY=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')|" .env.example > .env)
+  note "Made .env with a new API key. Add your company names there (OWN_COMPANIES), then: ./run.sh restart"
+}
+
+deploy() {
   [ "$OS-$(uname -m)" != Darwin-x86_64 ] || die "Macs with an Intel processor are not supported."
-  mkdir -p -m 700 logs
-  get_uv
-  if ! "$PY" -c "" 2>/dev/null; then       # none yet, or copied here from another computer
-    say "Making the Python environment"
-    rm -rf .venv
-    "$UV" venv --python 3.11 .venv
-  fi
+  local packages=35 engine=40 mb=500       # sizes of .tools and models after each step, measured. With a card the engine is the biggest
+  CUDA=$(cuda_version)
+  if [ "${CUDA:-0}" -ge 12 ]; then packages=20 engine=60 mb=9000; [ "$OS" != Windows ] || mb=3700; fi
+  mkdir -p -m 700 logs .tools models
+  : >"$LOG"
+  trap stopped EXIT
+  trap 'CANCELLED=1; exit 130' INT         # Ctrl+C ends everything, not only the step
+  step 5 .tools 60 "Getting the installer" get_uv
+  step 10 .tools 100 "Getting Python" environment
   rm -f .venv/ready
-  say "Installing packages"
-  pip -r requirements.txt
-  if ! engine || ! { cuda_libraries; "$PY" -c "import llama_cpp as l; print('Handwriting model runs on the', 'graphics card' if l.llama_supports_gpu_offload() else 'processor')" 2>logs/engine.out; }; then
-    tail -3 logs/engine.out >&2 || true
-    "$UV" pip uninstall --python "$PY" llama-cpp-python 2>/dev/null || true          # half an engine would break the service
-    say "WARNING: no handwriting model on this computer, see above. Digital and scanned files work"
-  fi
-  if [ ! -f .env ]; then
-    (umask 077; sed "s|^API_KEY=.*|API_KEY=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')|" .env.example > .env)
-    say "Made .env with a new API key. Add your company names there (OWN_COMPANIES), then: ./run.sh restart"
-  fi
-  say "Getting the models, 2 GB the first time"
-  "$PY" scripts/download_models.py
+  step $packages .tools 480 "Installing the packages" pip -r requirements.txt
+  step $engine .tools $mb "Installing the handwriting engine" tested_engine
+  step $engine .tools $mb "Writing the settings" settings
+  step 95 models 1870 "Downloading the models" "$PY" scripts/download_models.py
   touch .venv/ready
+  step 100 logs 1000 "Starting the service" restart
+  trap - EXIT INT
+  bar 100 "Done"
+  printf '\n%s' "$NOTES"
+  say "Running: $(url)/dashboard"
 }
 
 # ---------------------------------------------------------------- run
@@ -104,12 +174,12 @@ running() {                                # is it really our service? The numbe
 }
 
 start() {
-  [ -f .venv/ready ] || setup
+  [ -f .venv/ready ] || { deploy; return; }
   if running; then say "Already running: $(url)/dashboard"; return; fi
   ! answers || die "Something already answers on $(url). Stop it, or set another PORT in .env."
   cuda_libraries
   mkdir -p -m 700 logs
-  nohup "$PY" -m app.main >"$OUT" 2>&1 </dev/null &
+  nohup "$PY" -m app.main >"$OUT" 2>&1 </dev/null 3>&- &
   echo $! >"$PID_FILE"
   for _ in $(seq 60); do
     if answers; then say "Running: $(url)/dashboard"; return; fi
@@ -134,11 +204,13 @@ stop() {
   say "Stopped by force"
 }
 
+restart() { stop; start; }
+
 case ${1:-} in
-  deploy)  setup; stop; start ;;
+  deploy)  deploy ;;
   start)   start ;;
   stop)    stop ;;
-  restart) stop; start ;;
+  restart) restart ;;
   status)  if running; then say "Running: $(url)/dashboard (process $PID)"; else say "Not running"; exit 1; fi ;;
   logs)    exec tail -n 50 -f logs/app.log ;;
   *)       sed -n '2,11s/^# \{0,1\}//p' "$0"; exit 1 ;;

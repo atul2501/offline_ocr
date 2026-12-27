@@ -5,14 +5,25 @@ Everything runs on your own computer: no internet, no database, no Ollama.
 
 ## Set up and run
 
-Copy this folder to the computer and run one command in it:
+Copy this folder to the computer, open a terminal in it and run one command:
 
-```bash
-./run.sh deploy
-```
+| Computer | Command | Needs |
+|---|---|---|
+| Mac | `./run.sh deploy` | Apple Silicon (M1 or newer), macOS 15 or newer, 4 GB of disk |
+| Linux with an NVIDIA card (4 GB) | `./run.sh deploy` | Ubuntu 22.04 / Debian 12 or newer, driver 525 or newer, 12 GB of disk |
+| Windows with an NVIDIA card (4 GB) | `run deploy` (in PowerShell `.\run deploy`) | [Git for Windows](https://git-scm.com/download/win), driver 525 or newer, 7 GB of disk |
+| Linux or Windows without a card | the same | Works on the processor; handwriting is then slow |
 
 It brings its own Python, installs the packages, finds the graphics card, downloads the models, makes `.env` with a new API key and starts
-the service. This needs the internet once; afterwards everything works offline.
+the service. This needs the internet once; afterwards everything works offline. A bar shows how far it is:
+
+```
+[###############..........]  62%  4:10  Downloading the models
+```
+
+The details go to `logs/deploy.log`. If the internet breaks, run the same command again: it goes on where it stopped.
+
+The other commands (on Windows `run start` and so on):
 
 | Command | |
 |---|---|
@@ -22,14 +33,8 @@ the service. This needs the internet once; afterwards everything works offline.
 | `./run.sh status` / `./run.sh logs` | Is it running? / Follow the log |
 
 Then put your company names into `.env` (`OWN_COMPANIES`) and run `./run.sh restart`. `.env` is not part of the code: to keep the same
-API key and settings on another computer, copy it yourself. Copying `models/` too saves the 2 GB download.
-
-| Computer | Needs |
-|---|---|
-| Mac | Apple Silicon, macOS 15 or newer, 3 GB of disk |
-| Linux with an NVIDIA card (4 GB) | Ubuntu 22.04 / Debian 12 or newer, driver 525 or newer, 8 GB of disk |
-| Windows with an NVIDIA card (4 GB) | The same driver, and Git Bash or WSL to run the script |
-| No card | Works on the processor; handwriting is then slow |
+API key and settings on another computer, copy it yourself. Copying `models/` too saves the 2 GB download. Do not copy `.venv`, `data` or
+`logs`: `data` holds the invoices.
 
 Tested on a Mac. The NVIDIA, Linux and Windows parts have not run on a real computer yet.
 

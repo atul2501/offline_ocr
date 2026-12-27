@@ -6,7 +6,7 @@ documents, English and Hindi. No internet, no database, no Ollama, no supplier t
 ## Commands
 
 ```bash
-./run.sh deploy | start | stop | restart | status | logs   # set up and run in the background (Mac, Linux, Windows with Git Bash)
+./run.sh deploy | start | stop | restart | status | logs   # set up and run in the background (Windows: run.cmd, the same through Git Bash)
 .venv/bin/python -m app.main                               # run in the terminal: API and dashboard on http://127.0.0.1:8000
 .venv/bin/python -m pytest -q                              # 63 tests, about 4 s, no models needed
 .venv/bin/python -m eval.run FOLDER [FOLDER] [--only TEXT] [-v]   # accuracy against eval/truth/, -v lists every miss
