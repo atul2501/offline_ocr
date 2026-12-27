@@ -393,7 +393,7 @@ def make(d, folder: Path, tmp: Path):
     if d.get("clerk"):
         text = text.replace("<div class=mark>", note_over(b, d["clerk"]) + "<div class=mark>")
     src, raw = tmp / f"{b.id}.html", tmp / f"{b.id}.pdf"
-    src.write_text(text)
+    src.write_text(text, encoding="utf-8")
     subprocess.run([CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--disable-background-networking", "--disable-component-update", "--disable-sync", f"--user-data-dir={tmp / ('chrome-' + b.id)}",
                     "--no-pdf-header-footer", f"--print-to-pdf={raw}", src.as_uri()], check=True, capture_output=True, timeout=60)
     doc = pymupdf.open(raw)

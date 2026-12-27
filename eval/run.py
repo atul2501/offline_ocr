@@ -52,7 +52,7 @@ def main():
     files |= {re.sub(r"^[0-9a-f]{8}-", "", k): f for k, f in files.items()}
     groups, fields, times = (collections.defaultdict(list) for _ in range(3))
     for key in sorted(TRUTH.glob("*.json")):
-        truth = json.loads(key.read_text())
+        truth = json.loads(key.read_text(encoding="utf-8"))
         if key.stem not in files or a.only not in truth["kind"] + " " + key.stem:
             continue
         t = time.perf_counter()

@@ -117,6 +117,16 @@ def test_retention_and_restart(client):
     assert not store.folder(old).exists() and store.folder(unfinished).exists()
 
 
+def test_restart_on_windows_keeps_names_in_any_script(client, monkeypatch):
+    """Windows reads files as cp1252 unless told otherwise. This name cannot be read that way, and its document was deleted."""
+    read = store.Path.read_text
+    monkeypatch.setattr(store.Path, "read_text", lambda self, encoding="cp1252", errors=None: read(self, encoding, errors))
+    meta = store.create("एक बिल.pdf", make_pdf(), 1)
+    store.update(meta["id"], status="completed")
+    store.load()
+    assert store.get(meta["id"])["filename"] == "एक बिल.pdf"
+
+
 def test_crashed_worker_is_replaced(client):
     from app import jobs
     first = send(client, make_pdf())

@@ -25,7 +25,7 @@ REPORT = ROOT / "eval" / "reports" / "latest.json"
 
 def start_logging():
     settings.log_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    file = TimedRotatingFileHandler(settings.log_dir / "app.log", when="midnight", backupCount=settings.retention_days)
+    file = TimedRotatingFileHandler(settings.log_dir / "app.log", when="midnight", backupCount=settings.retention_days, encoding="utf-8")
     for h in (file, logging.StreamHandler()):
         h.setFormatter(logging.Formatter("%(asctime)s %(levelname)s %(message)s"))
         log.addHandler(h)
@@ -182,7 +182,7 @@ def live(version: int = -1, log: int = 0):
     app.state.watched = True
     now, (log, lines) = store.version, store.read_activity(log)
     return {"started": app.state.started, "version": now, "documents": store.all_docs() if version != now else None, "queues": jobs.queues(), "log": log, "lines": lines,
-            "retention_days": settings.retention_days, "max_upload_mb": settings.max_upload_mb, "accuracy": json.loads(REPORT.read_text()) if REPORT.exists() else None}
+            "retention_days": settings.retention_days, "max_upload_mb": settings.max_upload_mb, "accuracy": json.loads(REPORT.read_text(encoding="utf-8")) if REPORT.exists() else None}
 
 
 @app.post("/dashboard/clear", include_in_schema=False)

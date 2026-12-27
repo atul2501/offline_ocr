@@ -40,7 +40,7 @@ def load() -> list[str]:
             if not re.fullmatch(r"[0-9a-f-]{36}", d.name):
                 continue
             try:
-                _docs[d.name] = json.loads((d / "meta.json").read_text())
+                _docs[d.name] = json.loads((d / "meta.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):          # the upload was cut off before it was accepted
                 shutil.rmtree(d, ignore_errors=True)
     cleanup()

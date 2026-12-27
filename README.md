@@ -34,6 +34,9 @@ mkdir .tools, models, logs -Force       # Windows, PowerShell
 mkdir -p .tools models logs             # Mac, Linux, Git Bash
 ```
 
+**API key:** an empty `API_KEY=` in `.env` is filled with a new key. If the script says "Add your API key", yours is too short: write one with at
+least 16 letters or numbers into `.env`, or leave it empty, and run the same command again.
+
 The other commands (on Windows `run start` and so on):
 
 | Command | |

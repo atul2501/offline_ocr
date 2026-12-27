@@ -126,16 +126,25 @@ engine() {                                 # llama-cpp-python runs the handwriti
 
 tested_engine() {
   local place
-  engine && cuda_libraries && place=$("$PY" -c "import llama_cpp as l; print('graphics card' if l.llama_supports_gpu_offload() else 'processor')") &&
+  engine && cuda_libraries && place=$("$PY" -c "import llama_cpp as l; print('graphics card' if l.llama_supports_gpu_offload() else 'processor', end='')") &&
     note "The handwriting model runs on the $place" && return
   "$UV" pip uninstall --python "$PY" llama-cpp-python || true          # half an engine would break the service
   note "WARNING: no handwriting model on this computer, see $LOG. Digital and scanned files work"
 }
 
 settings() {
-  [ ! -f .env ] || return 0
-  (umask 077; sed "s|^API_KEY=.*|API_KEY=$("$PY" -c 'import secrets; print(secrets.token_urlsafe(32))')|" .env.example > .env)
-  note "Made .env with a new API key. Add your company names there (OWN_COMPANIES), then: ./run.sh restart"
+  local key
+  [ -f .env ] || (umask 077; cp .env.example .env)
+  if ! grep -q "^API_KEY=[\"' ]*[^\"'[:space:]]" .env; then       # empty, or no such line
+    key=$("$PY" -c "import secrets; print(secrets.token_urlsafe(32), end='')")
+    grep -q "^API_KEY=" .env || printf '\nAPI_KEY=\n' >> .env
+    sed -i.bak "s|^API_KEY=.*|API_KEY=$key|" .env
+    rm .env.bak
+    note "Put a new API key into .env. Add your company names there too (OWN_COMPANIES), then: ./run.sh restart"
+  fi
+  "$PY" -c "from app.config import settings as s; raise SystemExit(len(s.api_key) < 16)" ||
+    die "Add your API key: open the file .env and write   API_KEY=your-key   with at least 16 letters or numbers.
+       Or leave it empty (API_KEY=) and one is made for you. Then run the same command again."
 }
 
 deploy() {
@@ -151,8 +160,8 @@ deploy() {
   step 10 .tools 100 "Getting Python" environment
   rm -f .venv/ready
   step $packages .tools 480 "Installing the packages" pip -r requirements.txt
+  step $packages .tools 480 "Writing the settings" settings          # before the big downloads: a wrong .env shows at once
   step $engine .tools $mb "Installing the handwriting engine" tested_engine
-  step $engine .tools $mb "Writing the settings" settings
   step 95 models 1870 "Downloading the models" "$PY" scripts/download_models.py
   touch .venv/ready
   step 100 logs 1000 "Starting the service" restart
@@ -164,7 +173,7 @@ deploy() {
 
 # ---------------------------------------------------------------- run
 
-url() { "$PY" -c "from app.config import settings as s; print(f'http://127.0.0.1:{s.port}')"; }
+url() { "$PY" -c "from app.config import settings as s; print(f'http://127.0.0.1:{s.port}', end='')"; }
 
 answers() { "$PY" -c "import sys, urllib.request as u; u.urlopen(sys.argv[1] + '/health', timeout=2)" "$(url)" 2>/dev/null; }
 
@@ -176,13 +185,14 @@ running() {                                # is it really our service? The numbe
 start() {
   [ -f .venv/ready ] || { deploy; return; }
   if running; then say "Already running: $(url)/dashboard"; return; fi
+  settings
   ! answers || die "Something already answers on $(url). Stop it, or set another PORT in .env."
   cuda_libraries
   mkdir -p -m 700 logs
   nohup "$PY" -m app.main >"$OUT" 2>&1 </dev/null 3>&- &
   echo $! >"$PID_FILE"
   for _ in $(seq 60); do
-    if answers; then say "Running: $(url)/dashboard"; return; fi
+    if answers; then printf '%s' "$NOTES"; say "Running: $(url)/dashboard"; return; fi
     running || break
     sleep 1
   done
