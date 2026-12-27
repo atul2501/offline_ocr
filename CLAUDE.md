@@ -26,6 +26,7 @@ Put `VLM_ENABLED=false` in front of a command to test the rules and OCR alone; i
 - The dashboard can upload and clear. Its write requests must carry `X-Dashboard`, so that other websites in the same browser cannot send them.
 - The dashboard opens when the service starts and closes when it stops. A tab can only close itself while it has no history: use
   `history.replaceState`, never `location.hash = ...`.
+- Done, reading now and waiting on top. Every file has a ticket number (`ticket` in `meta.json`) that never changes.
 - Files on top, live log below. PDF and JSON open side by side in a popup.
 - Light models only: under 4 GB of GPU memory. For handwriting, accuracy comes before speed.
 - Rules must work for any supplier. Never test for a company name, never write a template for one layout.

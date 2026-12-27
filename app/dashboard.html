@@ -30,7 +30,7 @@
   .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; } .btn.small { font-size: 12.5px; padding: 4px 10px; border-radius: 6px; } .btn.icon { padding: 7px; }
 
   /* The page fills the window: files and log scroll inside their panels. */
-  .app { height: 100dvh; min-height: 720px; max-width: 1720px; margin: 0 auto; padding: 0 20px 16px; display: grid; gap: 12px; grid-template: auto auto minmax(0, 1fr) 208px / minmax(0, 1fr); }
+  .app { height: 100dvh; min-height: 780px; max-width: 1720px; margin: 0 auto; padding: 0 20px 16px; display: grid; gap: 12px; grid-template: auto auto minmax(0, 1fr) 208px / minmax(0, 1fr); }
   header { display: flex; align-items: center; gap: 10px; padding-top: 14px; }
   h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
   .logo { width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: var(--accent); color: #fff; stroke-width: 2.2; }
@@ -43,8 +43,13 @@
   .queues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } .queue { padding: 12px 16px; min-width: 0; } .queue + .queue { border-left: 1px solid var(--line); }
   .queue header { padding: 0 0 6px; justify-content: space-between; font-size: 12.5px; }
   .queue ul { list-style: none; min-height: 42px; font-size: 13px; } .queue li { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
-  .queue li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; padding: 12px 16px; }
+  .queue li span { white-space: nowrap; } .queue li span:first-child { overflow: hidden; text-overflow: ellipsis; }
+  .board { grid-column: 1 / -1; } .board .queue { display: flex; align-items: center; gap: 14px; padding: 9px 16px; }
+  .board b { font-size: 26px; line-height: 1.2; font-weight: 650; letter-spacing: -.02em; font-variant-numeric: tabular-nums; } .board p { font-size: 12.5px; }
+  .tickets { margin-left: auto; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 5px; font-size: 12.5px; color: var(--soft); }
+  .ticket { padding: 1px 7px; border: 1px solid var(--line); border-radius: 6px; background: var(--sunken); color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+  .now .ticket { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+  .stats { display: grid; grid-template-columns: repeat(3, auto); justify-content: space-between; gap: 12px; padding: 12px 16px; }
   .stats dt { color: var(--soft); font-size: 12.5px; } .stats dd { font-size: 21px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
   .stats small { display: block; color: var(--soft); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
 
@@ -124,6 +129,7 @@
   </header>
 
   <div class="top">
+    <section class="panel queues board" id="board" aria-label="Done, reading now and waiting"></section>
     <section class="panel queues" id="queues" aria-label="Queues"></section>
     <dl class="panel stats" id="stats"></dl>
   </div>
@@ -131,10 +137,10 @@
   <section class="panel files" aria-label="Files">
     <div class="tools">
       <div class="tabs" id="tabs" role="group" aria-label="Show files by status"></div>
-      <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search files and log" aria-label="Search files and log"></label>
+      <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search files, #ticket and log" aria-label="Search files and log"></label>
     </div>
     <div class="scroll" tabindex="0" aria-label="File list">
-      <table><thead><tr><th>File</th><th>Status</th><th>Pages read</th><th>Read by</th><th class="num">Time</th><th class="num">Confidence</th><th>Read by API</th><th>Uploaded</th><th class="num">Days left</th><th></th></tr></thead>
+      <table><thead><tr><th>Ticket</th><th>File</th><th>Status</th><th>Pages read</th><th>Read by</th><th class="num">Time</th><th class="num">Confidence</th><th>Read by API</th><th>Uploaded</th><th class="num">Days left</th><th></th></tr></thead>
         <tbody id="rows"></tbody></table>
       <div class="empty" id="empty">Loading files</div>
     </div>
@@ -192,6 +198,7 @@ const when = t => new Date(t).toLocaleString([], {dateStyle: "medium", timeStyle
 const working = m => m.status === "queued" || m.status === "processing";
 const pages = m => el("span", `${m.pages_read} of ${m.pages_total}`, m.pages_read < m.pages_total ? "part" : null);
 const link = (id, text) => { const b = el("button", text, "link"); b.onclick = () => show(id); return b; };
+const ticket = d => "#" + (d?.ticket ?? "–");
 const files = n => n === 1 ? "1 file" : n + " files";
 
 // Changes rows in place, so scrolling, hover and keyboard focus survive the live updates.
@@ -217,11 +224,28 @@ function place(d) {
   return STATES[d.status];
 }
 
+// The three numbers on top, with the tickets that are being read and that wait
+function drawBoard() {
+  const done = docs.filter(d => !working(d)), parts = Object.entries({completed: "completed", needs_review: "to review", failed: "failed"}).map(([s, name]) => [done.filter(d => d.status === s).length, name]);
+  // Each queue keeps its own order, so the first of every queue come first
+  const inLine = k => queues.flatMap(q => q[k].map((r, i) => [i, byId[r.id ?? r]])).filter(([, d]) => d).sort(([i, a], [j, b]) => i - j || a.ticket - b.ticket).map(([, d]) => d);
+  const now = inLine("running"), next = inLine("waiting");
+  const box = (name, count, note, list, cls = "") => {
+    const b = el("div", null, "queue " + cls), text = el("div"), chips = el("div", null, "tickets");
+    text.append(el("h2", name), el("p", note, "soft"));
+    chips.append(...list.slice(0, 6).map(d => { const t = el("span", ticket(d), "ticket"); t.title = d.filename; return t; }), list.length > 6 ? `+${list.length - 6} more` : "");
+    b.append(el("b", count), text, chips);
+    return b;
+  };
+  $("board").replaceChildren(box("Done", done.length, `of ${files(docs.length)}` + parts.filter(([n]) => n).map(([n, name], i) => (i ? ", " : ": ") + `${n} ${name}`).join(""), []),
+    box("Reading now", now.length, now.length > 1 ? "tickets" : now.length ? "ticket" : "nothing", now, "now"), box("Waiting", next.length, next.length ? "next in line" : "the queue is empty", next));
+}
+
 function drawQueues() {
   $("queues").replaceChildren(...queues.map(q => {
     const box = el("div", null, "queue"), head = el("header"), list = el("ul");
     head.append(el("h2", LANES[q.lane]), el("span", `${q.waiting.length} waiting`, "soft"));
-    for (const r of q.running.slice(0, 2)) { const li = el("li"); li.append(el("span", byId[r.id]?.filename ?? "–"), el("span", Math.round(r.seconds) + " s", "soft")); list.append(li); }
+    for (const r of q.running.slice(0, 2)) { const li = el("li"); li.append(el("span", `${ticket(byId[r.id])}  ${byId[r.id]?.filename ?? "–"}`), el("span", Math.round(r.seconds) + " s", "soft")); list.append(li); }
     if (q.running.length > 2) list.lastChild.lastChild.textContent = `+${q.running.length - 2} more`;
     if (!q.running.length) list.append(el("li", "Idle", "soft"));
     box.append(head, list);
@@ -231,21 +255,21 @@ function drawQueues() {
 
 function drawStats(data) {
   const mean = k => { const l = docs.filter(d => d[k] != null); return l.length ? l.reduce((a, d) => a + d[k], 0) / l.length : null; }, a = data.accuracy;
-  const stats = [["Files", docs.length, `kept ${data.retention_days} days`], ["Average time", secs(mean("time_ms")), "per file"], ["Confidence", pct(mean("confidence")), "own estimate"],
+  const stats = [["Average time", secs(mean("time_ms")), "per file"], ["Confidence", pct(mean("confidence")), "own estimate"],
                  ["Test accuracy", a ? a.groups.all.accuracy + "%" : "–", a ? `on ${a.groups.all.documents} checked files` : "not measured yet"]];
   $("stats").replaceChildren(...stats.map(([k, v, note]) => { const d = el("div"), dd = el("dd", v); dd.append(el("small", note)); d.append(el("dt", k), dd); return d; }));
 }
 
 const inTab = (d, t) => !t || (t === "working" ? working(d) : d.status === t);
 function drawRows() {
-  const q = $("search").value.trim().toLowerCase(), shown = docs.filter(d => d.filename.toLowerCase().includes(q) && inTab(d, tab));
+  const q = $("search").value.trim().toLowerCase(), shown = docs.filter(d => `${ticket(d)} ${d.filename}`.toLowerCase().includes(q) && inTab(d, tab));
   const old = document.activeElement?.dataset?.tab;
   $("tabs").replaceChildren(...Object.entries(TABS).map(([t, name]) => { const b = el("button", name); b.append(el("b", docs.filter(d => inTab(d, t)).length)); b.dataset.tab = t; b.ariaPressed = t === tab; b.onclick = () => { tab = t; drawRows(); }; return b; }));
   if (old != null) $("tabs").querySelector(`[data-tab="${old}"]`)?.focus();
   sync($("rows"), shown.slice(0, MAX_ROWS), d => [d, place(d)], d => {
     const name = el("td", null, "name"), view = el("button", "View PDF + JSON", "btn small");
     name.title = d.filename; name.append(link(d.id, d.filename)); view.onclick = () => show(d.id); view.ariaLabel = "View PDF and JSON of " + d.filename;
-    return row([name, state(place(d)), pages(d), METHODS[d.method], num(secs(d.time_ms)), num(pct(d.confidence)), d.api_viewed_at ? when(d.api_viewed_at) : "Not yet", when(d.uploaded_at), num(d.days_left), view]);
+    return row([ticket(d), name, state(place(d)), pages(d), METHODS[d.method], num(secs(d.time_ms)), num(pct(d.confidence)), d.api_viewed_at ? when(d.api_viewed_at) : "Not yet", when(d.uploaded_at), num(d.days_left), view]);
   });
   const empty = $("empty"); empty.hidden = shown.length > 0 && shown.length <= MAX_ROWS;
   if (shown.length) empty.textContent = `Showing the newest ${MAX_ROWS} of ${shown.length}. Search to find older ones.`;
@@ -255,7 +279,7 @@ function drawRows() {
 
 function drawLog() {
   const q = $("search").value.trim().toLowerCase(), name = l => byId[l.doc]?.filename ?? (l.doc ? "(deleted file)" : "service");
-  const shown = lines.filter(l => !q || `${name(l)} ${l.step} ${l.detail}`.toLowerCase().includes(q)).slice(-MAX_LINES).reverse();
+  const shown = lines.filter(l => !q || `${byId[l.doc] ? ticket(byId[l.doc]) : ""} ${name(l)} ${l.step} ${l.detail}`.toLowerCase().includes(q)).slice(-MAX_LINES).reverse();
   sync($("lines"), shown, l => [name(l)], l => row([new Date(l.at).toLocaleTimeString(), byId[l.doc] ? link(l.doc, name(l)) : name(l), l.step, l.detail, num(l.ms == null ? "" : secs(l.ms))]));
   $("log-count").textContent = shown.length ? `newest first, ${shown.length} ${shown.length === 1 ? "line" : "lines"}` : "empty";
 }
@@ -275,7 +299,7 @@ function drawLive(data) {
   data.lines.forEach((l, i) => lines.push({...l, doc: l.id, id: data.log + ":" + i}));
   lines = lines.slice(-3 * MAX_LINES);
   queues = data.queues; limit = data.max_upload_mb; seen = {version: data.version, log: data.log};
-  drawQueues(); drawStats(data); drawRows(); if (data.documents || data.lines.length || trimmed) drawLog();
+  drawBoard(); drawQueues(); drawStats(data); drawRows(); if (data.documents || data.lines.length || trimmed) drawLog();
   const busy = queues.reduce((a, q) => a + q.running.length + q.waiting.length, 0);
   $("live").className = busy ? "live busy" : "live"; $("sub").textContent = busy ? `Live, ${files(busy)} in the queues` : "Live, nothing waiting";
   return busy;
@@ -283,7 +307,7 @@ function drawLive(data) {
 
 function drawDetail({meta, result, events}) {
   $("title").textContent = meta.filename;
-  const facts = [`${meta.pages_read} of ${meta.pages_total} pages read`, METHODS[meta.method], meta.time_ms != null && secs(meta.time_ms), meta.confidence != null && `confidence ${pct(meta.confidence)}`];
+  const facts = [`Ticket ${ticket(meta)}`, `${meta.pages_read} of ${meta.pages_total} pages read`, METHODS[meta.method], meta.time_ms != null && secs(meta.time_ms), meta.confidence != null && `confidence ${pct(meta.confidence)}`];
   $("facts").replaceChildren(state(STATES[meta.status]), ...facts.filter(Boolean).map(f => el("span", f)));
   $("left").textContent = `Kept for ${meta.days_left} more days. ` + (meta.api_viewed_at ? `Read by the API on ${when(meta.api_viewed_at)}.` : "Not yet read by the API.");
   $("json").textContent = result ? JSON.stringify(result, null, 2) : "Still being read…";

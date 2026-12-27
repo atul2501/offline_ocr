@@ -182,7 +182,7 @@ def live(version: int = -1, log: int = 0):
     app.state.watched = True
     now, (log, lines) = store.version, store.read_activity(log)
     return {"started": app.state.started, "version": now, "documents": store.all_docs() if version != now else None, "queues": jobs.queues(), "log": log, "lines": lines,
-            "retention_days": settings.retention_days, "max_upload_mb": settings.max_upload_mb, "accuracy": json.loads(REPORT.read_text(encoding="utf-8")) if REPORT.exists() else None}
+            "max_upload_mb": settings.max_upload_mb, "accuracy": json.loads(REPORT.read_text(encoding="utf-8")) if REPORT.exists() else None}
 
 
 @app.post("/dashboard/clear", include_in_schema=False)

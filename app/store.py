@@ -43,8 +43,15 @@ def load() -> list[str]:
                 _docs[d.name] = json.loads((d / "meta.json").read_text(encoding="utf-8"))
             except (OSError, ValueError):          # the upload was cut off before it was accepted
                 shutil.rmtree(d, ignore_errors=True)
+        for m in sorted(_docs.values(), key=lambda m: m["uploaded_at"]):
+            if not m.get("ticket"):                # from before there were tickets
+                update(m["id"], ticket=_next_ticket())
     cleanup()
     return [i for i, m in _docs.items() if m["status"] in ("queued", "processing")]
+
+
+def _next_ticket() -> int:
+    return 1 + max((m.get("ticket") or 0 for m in _docs.values()), default=0)
 
 
 def create(filename: str, pdf: bytes, pages_total: int) -> dict:
@@ -54,7 +61,8 @@ def create(filename: str, pdf: bytes, pages_total: int) -> dict:
     meta = {"id": doc_id, "filename": filename, "status": "queued", "uploaded_at": now(), "size": len(pdf),
             "pages_total": pages_total, "pages_read": min(pages_total, settings.max_pages), "attempts": 0,
             "api_viewed_at": None, "pdf_viewed_at": None}
-    return update(doc_id, _new=meta)
+    with _lock:                                    # two uploads at once must not get the same ticket
+        return update(doc_id, _new=meta | {"ticket": _next_ticket()})
 
 
 def update(doc_id: str, _new: dict | None = None, **changes) -> dict | None:

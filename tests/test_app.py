@@ -127,6 +127,18 @@ def test_restart_on_windows_keeps_names_in_any_script(client, monkeypatch):
     assert store.get(meta["id"])["filename"] == "एक बिल.pdf"
 
 
+def test_every_file_gets_its_own_ticket(client):
+    with ThreadPoolExecutor(8) as ex:                          # also when they arrive together
+        ids = list(ex.map(lambda _: store.create("a.pdf", make_pdf(), 1)["id"], range(16)))
+    tickets = {i: store.get(i)["ticket"] for i in ids}
+    assert len(set(tickets.values())) == 16
+    for i in ids:
+        store.update(i, status="completed")
+    store.update(ids[0], ticket=None)                          # a file from before there were tickets
+    store.load()
+    assert all(store.get(i)["ticket"] == tickets[i] for i in ids[1:]) and store.get(ids[0])["ticket"] not in [tickets[i] for i in ids[1:]]
+
+
 def test_crashed_worker_is_replaced(client):
     from app import jobs
     first = send(client, make_pdf())

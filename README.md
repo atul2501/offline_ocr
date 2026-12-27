@@ -89,6 +89,8 @@ the dashboard tab then closes too, or says that the service has stopped if your 
 
 It updates by itself and shows when the service started and how long it has been running (hh:mm), and
 
+- on top how many files are **done**, are being **read now** and are **waiting**, with their ticket numbers. Every file gets the next number
+  when it arrives (`#12`), like at a counter. The same number is in the queues and in the list, and the search finds it
 - the three queues (digital text, OCR, handwriting): what is being read now, for how long, and what is waiting
 - every file with its status, pages read, time and confidence. **View PDF + JSON** opens both side by side in a popup
 - the live log of all files. The search box filters the files and the log
