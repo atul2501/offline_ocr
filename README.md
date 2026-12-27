@@ -37,7 +37,7 @@ Copy this folder to the computer, open a terminal in it and run one command:
 | Mac | `./run.sh deploy` | Apple Silicon (M1 or newer), macOS 15 or newer, 4 GB of disk |
 | Linux with an NVIDIA card (4 GB) | `./run.sh deploy` | Ubuntu 22.04 / Debian 12 or newer, driver 525 or newer, 12 GB of disk |
 | Windows with an NVIDIA card (4 GB) | `run deploy` (in PowerShell `.\run deploy`) | [Git for Windows](https://git-scm.com/download/win), driver 525 or newer, 7 GB of disk |
-| Linux or Windows without a card | the same | Works on the processor; handwriting is then slow |
+| Linux or Windows without a card | the same | 8 GB of memory, 4 GB of disk. See [Without a graphics card](#without-a-graphics-card) |
 
 It brings its own Python, installs the packages, finds the graphics card, downloads the models, makes `.env` with a new API key and starts
 the service. This needs the internet once; afterwards everything works offline. A bar shows how far it is:
@@ -78,6 +78,29 @@ With a card the handwriting model runs on it and OCR on the processor, so that 4
 as well. After each deploy: `uv pip uninstall onnxruntime`, `uv pip install "onnxruntime-gpu[cuda,cudnn]"`, and `USE_CUDA=true` in `.env`.
 
 To see the service in the terminal instead: `./run.sh stop`, then `.venv/bin/python -m app.main`; Ctrl+C stops it.
+
+### Without a graphics card
+
+A graphics card is not needed. Only the handwriting model uses it; everything else always runs on the processor (CPU). `deploy` sees by itself
+whether there is a card and installs the right version. On a Mac (M1 or newer) the graphics chip is built in and used without any setting.
+
+| Type | With graphics (M1 Mac) | Processor only (same Mac) |
+|---|---|---|
+| Digital or plain text PDF | under 1 s | the same |
+| Printed scan or photo | about 2 s a page | the same |
+| Handwritten | about 30 s | about 70 s |
+
+Measured with one handwritten bill; another processor can be faster or slower. The processor is enough when most files are digital or scanned.
+Handwritten bills are read one after the other, so for many of them a card is worth it.
+
+Settings in `.env`, followed by a `restart`:
+
+| Setting | Use it when |
+|---|---|
+| `VLM_GPU_LAYERS=0` | There is a card, but it should stay free: handwriting runs on the processor |
+| `VLM_ENABLED=false` | There are no handwritten files: difficult scans go to `needs_review` without the slow step |
+
+A smaller model is faster and a little less accurate, see `VLM_MODEL` under [Settings](#settings-env).
 
 ### API key
 
