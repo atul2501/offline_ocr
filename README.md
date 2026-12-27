@@ -1,0 +1,117 @@
+# Offline document OCR
+
+Upload a PDF, JPG or PNG, get JSON. Works with digital, scanned and handwritten documents in English and Hindi.
+Everything runs on your own computer: no internet, no database, no Ollama.
+
+## Set up and run
+
+Copy this folder to the computer and run one command in it:
+
+```bash
+./run.sh deploy
+```
+
+It brings its own Python, installs the packages, finds the graphics card, downloads the models, makes `.env` with a new API key and starts
+the service. This needs the internet once; afterwards everything works offline.
+
+| Command | |
+|---|---|
+| `./run.sh deploy` | First time, and again after an update of the code |
+| `./run.sh start` | Start in the background. Deploys first if that was never done |
+| `./run.sh stop` / `./run.sh restart` | A file that is being read is read again after the next start |
+| `./run.sh status` / `./run.sh logs` | Is it running? / Follow the log |
+
+Then put your company names into `.env` (`OWN_COMPANIES`) and run `./run.sh restart`. `.env` is not part of the code: to keep the same
+API key and settings on another computer, copy it yourself. Copying `models/` too saves the 2 GB download.
+
+| Computer | Needs |
+|---|---|
+| Mac | Apple Silicon, macOS 15 or newer, 3 GB of disk |
+| Linux with an NVIDIA card (4 GB) | Ubuntu 22.04 / Debian 12 or newer, driver 525 or newer, 8 GB of disk |
+| Windows with an NVIDIA card (4 GB) | The same driver, and Git Bash or WSL to run the script |
+| No card | Works on the processor; handwriting is then slow |
+
+Tested on a Mac. The NVIDIA, Linux and Windows parts have not run on a real computer yet.
+
+With a card the handwriting model runs on it and OCR on the processor, so that 4 GB are enough. With more memory OCR can use the card
+as well. After each deploy: `uv pip uninstall onnxruntime`, `uv pip install "onnxruntime-gpu[cuda,cudnn]"`, and `USE_CUDA=true` in `.env`.
+
+To see the service in the terminal instead: `./run.sh stop`, then `.venv/bin/python -m app.main`; Ctrl+C stops it.
+
+## Dashboard
+
+The dashboard opens in your browser by itself (<http://127.0.0.1:8000>) and has no password. When the service stops,
+the dashboard tab then closes too, or says that the service has stopped if your browser does not let a page close itself.
+
+It updates by itself and shows when the service started and how long it has been running (hh:mm), and
+
+- the three queues (digital text, OCR, handwriting): what is being read now, for how long, and what is waiting
+- every file with its status, pages read, time and confidence. **View PDF + JSON** opens both side by side in a popup
+- the live log of all files. The search box filters the files and the log
+
+**Upload files** takes one or many files; you can also drop them anywhere on the page. **Clear** deletes finished files, the live log,
+or the models held in memory. Deleted files cannot be brought back, also not through the API.
+
+## API
+
+Every call needs the header `X-API-Key` with the key from `.env`.
+
+```bash
+KEY=your-key
+curl -H "X-API-Key: $KEY" -F "file=@invoice.pdf" http://127.0.0.1:8000/api/v1/invoices
+# {"id": "...", ...}
+curl -H "X-API-Key: $KEY" http://127.0.0.1:8000/api/v1/invoices/ID
+```
+
+| Call | Answer |
+|---|---|
+| `POST /api/v1/invoices` | `202` and an id |
+| `GET /api/v1/invoices/{id}` | `202` while it is being read, then the JSON **once**, then `410` |
+| `GET /api/v1/invoices/{id}/pdf` | The PDF, once |
+| `GET /health` | Service status, no key needed |
+
+Looking at a document in the dashboard does not use up the API read. Files and results are deleted after 30 days.
+
+**A whole folder:** `.venv/bin/python scripts/batch.py FOLDER` sends every file and prints a summary.
+Add `--out DIR` to save the JSON files.
+
+## Reading the result
+
+- `status`: `completed`, or `needs_review` when a person should look at it.
+- `metadata.flags`: why. For example `amount_in_words_mismatch` or `total_not_on_pages_read`.
+- `confidence`: how sure the service is of each main field. This is not the same as measured accuracy.
+- `metadata.pages_read` and `pages_total`: only the first 4 pages are read. If the total is printed later, `total_amount` is `null`.
+- A file that holds several invoices returns the first one, with the flag `multiple_invoices_in_file`.
+
+## Settings (`.env`)
+
+| Setting | Meaning |
+|---|---|
+| `API_KEY` | The key for the API. Required |
+| `OWN_COMPANIES` | Your own company names, comma separated. They are read as the customer, never as the vendor |
+| `OWN_TAX_IDS` | Your own VAT or GST numbers |
+| `OPEN_DASHBOARD` | `false`: do not open the browser at the start, for example on a server |
+| `RETENTION_DAYS`, `MAX_PAGES`, `MAX_UPLOAD_MB` | 30, 4 and 50 |
+| `VLM_MODEL`, `VLM_MMPROJ` | The handwriting model. For the faster, slightly less accurate one run `scripts/download_models.py 0.8b` and copy the two lines it prints |
+
+## Safety
+
+The dashboard shows bank details, and can upload and delete, without asking for a password. So the service only answers on this computer.
+To open it to other computers you must change both `HOST` and `ALLOWED_HOSTS`. Do that only on a network where everyone may
+see every invoice.
+
+## Accuracy test
+
+`.venv/bin/python -m eval.run FOLDER -v` compares the results with the answer keys in `eval/truth/`.
+
+`samples/` holds 40 fictional bills, from company invoices to a tea stall slip: digital, plain text, scanned and handwritten. Git ignores them;
+`.venv/bin/python -m eval.make_samples samples` creates them again (needs Google Chrome).
+
+`.venv/bin/python -m eval.random_bills [COUNT] [SEED] [-v]` makes up digital bills with random labels and layouts, reads them and prints the score.
+Use a new `SEED` for bills the rules have never seen. `--keep FOLDER` keeps the PDFs. 200 bills take about 20 s.
+
+The dashboard shows the latest score.
+
+## Licence note
+
+PyMuPDF, which reads the PDFs, is AGPL. Selling this service or offering it to outside users may need a commercial licence from Artifex.

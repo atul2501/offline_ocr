@@ -1,0 +1,398 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Document OCR</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='6' fill='%232860c4'/%3E%3Cpath d='M7 8h10M7 12h10M7 16h5' stroke='white' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E">
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f4f5f7; --panel: #fff; --sunken: #f8f9fb; --ink: #171a20; --soft: #5b6270; --line: #e0e3e9; --hover: #f1f3f7;
+    --accent: #2860c4; --accent-hover: #1f4fa6; --on-accent: #fff; --good: #1a8a43; --warn: #a86a00; --bad: #c4302f;
+    --shadow: 0 1px 2px rgb(23 32 56 / .05); --lift: 0 18px 50px rgb(23 32 56 / .28);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1013; --panel: #15181d; --sunken: #111418; --ink: #e7e9ee; --soft: #98a0ae; --line: #262b34; --hover: #1c2027;
+            --accent: #3d74d6; --accent-hover: #4f84e2; --good: #3fb56b; --warn: #dba032; --bad: #e8605d; --shadow: none; --lift: 0 18px 50px rgb(0 0 0 / .6); }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  h1, h2, p, dl, dd, ul { margin: 0; padding: 0; } h2 { font-size: 13px; font-weight: 600; }
+  svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+  .soft { color: var(--soft); } .num { text-align: right; } [hidden] { display: none !important; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+  .btn { display: inline-flex; align-items: center; gap: 7px; font: inherit; font-weight: 500; color: inherit; background: var(--panel); border: 1px solid var(--line);
+         border-radius: 7px; padding: 7px 12px; cursor: pointer; white-space: nowrap; transition: background .15s, border-color .15s, transform .1s; }
+  .btn:hover { background: var(--hover); } .btn:active { transform: translateY(1px); } .btn:disabled { opacity: .5; cursor: default; transform: none; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); } .btn.primary:hover { background: var(--accent-hover); }
+  .btn.danger { background: var(--bad); border-color: var(--bad); color: #fff; } .btn.small { font-size: 12.5px; padding: 4px 10px; border-radius: 6px; } .btn.icon { padding: 7px; }
+
+  /* The page fills the window: files and log scroll inside their panels. */
+  .app { height: 100dvh; min-height: 720px; max-width: 1720px; margin: 0 auto; padding: 0 20px 16px; display: grid; gap: 12px; grid-template: auto auto minmax(0, 1fr) 208px / minmax(0, 1fr); }
+  header { display: flex; align-items: center; gap: 10px; padding-top: 14px; }
+  h1 { font-size: 17px; font-weight: 650; letter-spacing: -.01em; }
+  .logo { width: 26px; height: 26px; padding: 5px; border-radius: 7px; background: var(--accent); color: #fff; stroke-width: 2.2; }
+  .live { display: inline-flex; align-items: center; gap: 7px; margin-left: 6px; color: var(--soft); font-size: 13px; }
+  .live i { width: 8px; height: 8px; border-radius: 50%; background: var(--good); } .live.busy i { animation: pulse 1.2s infinite; } .live.off i { background: var(--bad); }
+  .right { margin-left: auto; display: flex; align-items: center; gap: 8px; } #clock { margin-right: 8px; font-size: 13px; font-variant-numeric: tabular-nums; } #clock b { color: var(--ink); font-weight: 600; }
+  .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; box-shadow: var(--shadow); min-width: 0; }
+
+  .top { display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr); gap: 12px; }
+  .queues { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); } .queue { padding: 12px 16px; min-width: 0; } .queue + .queue { border-left: 1px solid var(--line); }
+  .queue header { padding: 0 0 6px; justify-content: space-between; font-size: 12.5px; }
+  .queue ul { list-style: none; min-height: 42px; font-size: 13px; } .queue li { display: flex; justify-content: space-between; gap: 10px; font-variant-numeric: tabular-nums; }
+  .queue li span:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .stats { display: grid; grid-template-columns: repeat(4, auto); justify-content: space-between; gap: 12px; padding: 12px 16px; }
+  .stats dt { color: var(--soft); font-size: 12.5px; } .stats dd { font-size: 21px; font-weight: 600; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .stats small { display: block; color: var(--soft); font-size: 11.5px; font-weight: 400; letter-spacing: 0; }
+
+  .files { display: flex; flex-direction: column; }
+  .tools { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+  .tabs { display: flex; gap: 2px; } .tabs button { font: inherit; font-size: 13px; color: var(--soft); background: none; border: 0; border-radius: 6px; padding: 5px 10px; cursor: pointer; transition: background .15s; }
+  .tabs button:hover { background: var(--hover); } .tabs button[aria-pressed=true] { background: var(--hover); color: var(--ink); font-weight: 600; }
+  .tabs b { font-weight: 500; font-variant-numeric: tabular-nums; margin-left: 5px; opacity: .75; }
+  .search { margin-left: auto; position: relative; flex: 0 1 320px; } .search svg { position: absolute; left: 10px; top: 9px; color: var(--soft); }
+  .search input { width: 100%; font: inherit; color: inherit; background: var(--sunken); border: 1px solid var(--line); border-radius: 7px; padding: 6px 10px 6px 32px; }
+  .scroll { overflow: auto; flex: 1; min-height: 0; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; } td, th { text-align: left; white-space: nowrap; padding: 7px 12px; }
+  .files th { position: sticky; top: 0; z-index: 1; background: var(--sunken); color: var(--soft); font-weight: 500; font-size: 12px; box-shadow: 0 1px var(--line); }
+  .files td { border-bottom: 1px solid var(--line); } .files tbody tr:hover { background: var(--hover); }
+  .files th.num, td.num { text-align: right; }
+  .name { max-width: 420px; overflow: hidden; text-overflow: ellipsis; } .link { all: unset; cursor: pointer; } .link:hover, .link:focus-visible { text-decoration: underline; text-underline-offset: 3px; }
+  .name .link { font-weight: 500; } .part { color: var(--warn); }
+  .state { display: inline-flex; align-items: center; gap: 6px; vertical-align: middle; } .state svg { width: 15px; height: 15px; }
+  .good { color: var(--good); } .warn { color: var(--warn); } .bad { color: var(--bad); } .busy { color: var(--accent); } .spin { animation: spin 1.1s linear infinite; }
+  .empty { padding: 48px 20px; text-align: center; color: var(--soft); } .empty .btn { margin-top: 14px; color: var(--ink); }
+
+  .log { display: flex; flex-direction: column; } .log > header { padding: 8px 14px; border-bottom: 1px solid var(--line); }
+  .log table { font: 12px/1.65 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; } .log td { padding: 0 14px; } .log td:first-child, .log td:last-child { color: var(--soft); }
+  .log td:nth-child(2) { max-width: 340px; overflow: hidden; text-overflow: ellipsis; } .log td:nth-child(4) { width: 99%; white-space: normal; }
+  .log tbody tr:first-child td { padding-top: 6px; }
+
+  dialog { color: var(--ink); background: var(--bg); border: 1px solid var(--line); border-radius: 12px; box-shadow: var(--lift); padding: 0; } dialog::backdrop { background: rgb(8 11 18 / .55); }
+  #detail { width: 96vw; height: 94vh; max-width: 1800px; max-height: none; } #detail[open] { display: flex; flex-direction: column; }
+  #detail > header { padding: 12px 14px 12px 18px; gap: 12px; } #title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; }
+  #facts { display: flex; gap: 12px; align-items: center; flex-wrap: wrap; font-size: 13px; }
+  .split, .below { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding: 0 14px; min-height: 0; } .split { flex: 1; } .below { height: 24%; padding: 12px 14px 0; }
+  .split > *, .below > * { min-height: 0; overflow: hidden; display: flex; flex-direction: column; } iframe { width: 100%; height: 100%; border: 0; }
+  .json { position: relative; } .json .btn { position: absolute; top: 10px; right: 18px; } pre { margin: 0; padding: 14px 16px; overflow: auto; flex: 1; font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .below h2 { padding: 8px 14px; border-bottom: 1px solid var(--line); } .below td { padding: 4px 14px; white-space: normal; font-size: 13px; }
+  #detail footer { padding: 9px 18px; font-size: 12.5px; color: var(--soft); }
+  #clear { width: min(460px, 92vw); padding: 20px 22px; background: var(--panel); } #clear h2 { font-size: 16px; } #clear > form > p { color: var(--soft); margin: 4px 0 14px; }
+  #clear label { display: flex; gap: 11px; padding: 10px 0; border-top: 1px solid var(--line); cursor: pointer; } #clear input { margin: 3px 0 0; accent-color: var(--accent); } #clear small { display: block; color: var(--soft); font-size: 12.5px; }
+  #clear .right { justify-content: flex-end; margin-top: 16px; }
+
+  #toast { position: fixed; right: 20px; bottom: 20px; width: min(400px, 90vw); padding: 12px 14px; z-index: 2; box-shadow: var(--lift); display: flex; gap: 10px; align-items: flex-start; }
+  #toast div { flex: 1; min-width: 0; overflow-wrap: anywhere; } #toast ul { list-style: none; margin-top: 6px; max-height: 160px; overflow: auto; font-size: 12.5px; color: var(--soft); } progress { width: 100%; height: 5px; accent-color: var(--accent); }
+  .cover { position: fixed; inset: 0; z-index: 3; display: grid; place-content: center; justify-items: center; gap: 8px; text-align: center; background: color-mix(in srgb, var(--bg) 92%, transparent); }
+  .cover svg { width: 34px; height: 34px; color: var(--accent); } .cover b { font-size: 18px; } #drop { pointer-events: none; } #drop::before { content: ""; position: absolute; inset: 14px; border: 2px dashed var(--accent); border-radius: 14px; }
+  @keyframes pulse { 50% { opacity: .25; } } @keyframes spin { to { transform: rotate(1turn); } }
+  @media (max-width: 1100px) { .top { grid-template-columns: 1fr; } .app { height: auto; grid-template-rows: auto; } .files { height: 60vh; } .log { height: 240px; } }
+  @media (max-width: 800px) { .queues, .split, .below { grid-template-columns: 1fr; } .queue + .queue { border-left: 0; border-top: 1px solid var(--line); } .stats { grid-template-columns: 1fr 1fr; }
+    #detail[open] { display: block; overflow: auto; } .split > * { height: 70vh; } .below { height: auto; } }
+  @media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }
+</style>
+</head>
+<body>
+<svg hidden>
+  <symbol id="i-logo" viewBox="0 0 16 16"><path d="M2 3.5h12M2 8h12M2 12.5h7"/></symbol>
+  <symbol id="i-upload" viewBox="0 0 16 16"><path d="M8 10.5v-8M4.8 5.4 8 2.2l3.2 3.2M2.5 10.5v2a1.3 1.3 0 0 0 1.3 1.3h8.4a1.3 1.3 0 0 0 1.3-1.3v-2"/></symbol>
+  <symbol id="i-clear" viewBox="0 0 16 16"><path d="M2.5 4.2h11M6 4V2.6h4V4M4 4.2l.6 9.2h6.8l.6-9.2M6.7 7v3.8M9.3 7v3.8"/></symbol>
+  <symbol id="i-search" viewBox="0 0 16 16"><circle cx="7" cy="7" r="4.3"/><path d="m10.3 10.3 3.4 3.4"/></symbol>
+  <symbol id="i-close" viewBox="0 0 16 16"><path d="m3.7 3.7 8.6 8.6M12.3 3.7l-8.6 8.6"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 16 16"><rect x="5.5" y="5.5" width="8" height="8" rx="1.5"/><path d="M10.5 3.3a1 1 0 0 0-1-.8H3.6a1.1 1.1 0 0 0-1.1 1.1v5.9a1 1 0 0 0 .8 1"/></symbol>
+  <symbol id="i-good" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="m5.4 8.2 1.8 1.8 3.4-3.8"/></symbol>
+  <symbol id="i-warn" viewBox="0 0 16 16"><path d="M8 2.2 14.3 13H1.7ZM8 6.6v2.9M8 11.4v.1"/></symbol>
+  <symbol id="i-bad" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="m5.8 5.8 4.4 4.4M10.2 5.8l-4.4 4.4"/></symbol>
+  <symbol id="i-wait" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 4.7V8l2.2 1.4"/></symbol>
+  <symbol id="i-work" viewBox="0 0 16 16"><path d="M14 8a6 6 0 1 1-6-6"/></symbol>
+  <symbol id="i-info" viewBox="0 0 16 16"><circle cx="8" cy="8" r="6"/><path d="M8 7.4v3.4M8 5.1v.1"/></symbol>
+</svg>
+
+<div class="app">
+  <header>
+    <svg class="logo" aria-hidden="true"><use href="#i-logo"/></svg><h1>Document OCR</h1>
+    <span class="live" id="live"><i></i><span id="sub" role="status">Connecting</span></span>
+    <div class="right">
+      <span class="soft" id="clock"></span>
+      <button class="btn" id="open-clear"><svg aria-hidden="true"><use href="#i-clear"/></svg>Clear</button>
+      <button class="btn primary" id="pick"><svg aria-hidden="true"><use href="#i-upload"/></svg>Upload files</button>
+      <input type="file" id="input" accept=".pdf,.jpg,.jpeg,.png" multiple hidden>
+    </div>
+  </header>
+
+  <div class="top">
+    <section class="panel queues" id="queues" aria-label="Queues"></section>
+    <dl class="panel stats" id="stats"></dl>
+  </div>
+
+  <section class="panel files" aria-label="Files">
+    <div class="tools">
+      <div class="tabs" id="tabs" role="group" aria-label="Show files by status"></div>
+      <label class="search"><svg aria-hidden="true"><use href="#i-search"/></svg><input id="search" type="search" placeholder="Search files and log" aria-label="Search files and log"></label>
+    </div>
+    <div class="scroll" tabindex="0" aria-label="File list">
+      <table><thead><tr><th>File</th><th>Status</th><th>Pages read</th><th>Read by</th><th class="num">Time</th><th class="num">Confidence</th><th>Read by API</th><th>Uploaded</th><th class="num">Days left</th><th></th></tr></thead>
+        <tbody id="rows"></tbody></table>
+      <div class="empty" id="empty">Loading files</div>
+    </div>
+  </section>
+
+  <section class="panel log" aria-label="Live log">
+    <header><h2>Live log</h2><span class="soft" id="log-count"></span></header>
+    <div class="scroll" tabindex="0"><table><tbody id="lines"></tbody></table></div>
+  </section>
+</div>
+
+<dialog id="detail" aria-labelledby="title">
+  <header><h2 id="title"></h2><div id="facts" class="soft"></div><div class="right"><button class="btn icon" id="close" aria-label="Close"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div></header>
+  <div class="split"><div class="panel"><iframe id="pdf" title="Document"></iframe></div>
+    <div class="panel json"><pre id="json" tabindex="0" aria-label="JSON result"></pre><button class="btn small" id="copy"><svg aria-hidden="true"><use href="#i-copy"/></svg><span>Copy JSON</span></button></div></div>
+  <div class="below"><section class="panel"><h2>Checks</h2><div class="scroll"><table><tbody id="flags"></tbody></table></div></section>
+    <section class="panel"><h2>Log</h2><div class="scroll"><table><tbody id="events"></tbody></table></div></section></div>
+  <footer>Viewing here never deletes anything and does not count as the one-time read through the API. <span id="left"></span></footer>
+</dialog>
+
+<dialog id="clear" aria-labelledby="clear-title">
+  <form method="dialog">
+    <h2 id="clear-title">Clear stored data</h2><p>This cannot be undone.</p>
+    <label><input type="checkbox" id="c-files"><span>Finished files and their results<small id="c-files-note"></small></span></label>
+    <label><input type="checkbox" id="c-log"><span>Live log<small>Each remaining file keeps its own log.</small></span></label>
+    <label><input type="checkbox" id="c-models"><span>Models in memory<small>Frees up to 3 GB of memory. They load again when they are needed.</small></span></label>
+    <div class="right"><button class="btn" value="">Cancel</button><button class="btn danger" value="yes" id="c-go">Clear</button></div>
+  </form>
+</dialog>
+
+<div class="panel" id="toast" role="status" hidden><div></div><button class="btn icon small" aria-label="Dismiss"><svg aria-hidden="true"><use href="#i-close"/></svg></button></div>
+<div class="cover" id="drop" hidden><svg aria-hidden="true"><use href="#i-upload"/></svg><b>Drop to upload</b><span class="soft">PDF, JPG or PNG</span></div>
+<div class="cover" id="stopped" hidden><svg aria-hidden="true"><use href="#i-info"/></svg><b>The service has stopped</b><span class="soft">You can close this tab. The page comes back by itself when the service starts again.</span></div>
+
+<script>
+const $ = id => document.getElementById(id);
+const STATES = {completed: ["good", "Completed"], needs_review: ["warn", "Needs review"], failed: ["bad", "Failed"], queued: ["wait", "Waiting"], processing: ["work", "Working"]};
+const TABS = {"": "All", completed: "Completed", needs_review: "Needs review", working: "Working", failed: "Failed"};
+const METHODS = {text: "Digital text", ocr: "OCR", vision: "OCR + handwriting model"};
+const LANES = {text: "Digital text", ocr: "OCR", vision: "Handwriting"};
+const SEVERITY = {critical: ["bad", "Critical"], warning: ["warn", "Warning"], info: ["info", "Info"]};
+const REASONS = {missing_should_have: "not found, most invoices have one", missing_mandatory: "not found, needed", inferred: "worked out, not printed", total_not_on_pages_read: "not on the pages that were read"};
+const FROM_PAGE = {"X-Dashboard": "1"}, MAX_ROWS = 300, MAX_LINES = 1000;
+let docs = [], byId = {}, queues = [], lines = [], seen = {version: -1, log: 0}, limit = 50, tab = "", open = null, failures = 0, timer;
+
+// File names and document text come from outside: they are only ever set as text, never as HTML.
+const el = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+const icon = (name, cls) => { const s = document.createElementNS("http://www.w3.org/2000/svg", "svg"), u = document.createElementNS(s.namespaceURI, "use"); u.setAttribute("href", "#i-" + name); s.setAttribute("aria-hidden", "true"); s.setAttribute("class", cls ?? ""); s.append(u); return s; };
+const state = ([name, label]) => { const s = el("span", null, "state"); s.append(icon(name, {wait: "soft", info: "soft", work: "busy spin"}[name] ?? name), label); return s; };
+const row = cells => { const r = el("tr"); for (const c of cells) { const d = c instanceof HTMLTableCellElement ? c : el("td"); if (d !== c) d.append(c ?? "–"); r.append(d); } return r; };
+const num = text => el("td", text ?? "–", "num");
+const secs = ms => ms == null ? "–" : ms < 1000 ? Math.round(ms) + " ms" : (ms / 1000).toFixed(1) + " s";
+const pct = x => x == null ? "–" : Math.round(100 * x) + "%";
+const when = t => new Date(t).toLocaleString([], {dateStyle: "medium", timeStyle: "short"});
+const working = m => m.status === "queued" || m.status === "processing";
+const pages = m => el("span", `${m.pages_read} of ${m.pages_total}`, m.pages_read < m.pages_total ? "part" : null);
+const link = (id, text) => { const b = el("button", text, "link"); b.onclick = () => show(id); return b; };
+const files = n => n === 1 ? "1 file" : n + " files";
+
+// Changes rows in place, so scrolling, hover and keyboard focus survive the live updates.
+function sync(body, items, key, build) {
+  const have = new Map([...body.children].map(r => [r.dataset.id, r]));
+  items.forEach((item, i) => {
+    const k = JSON.stringify(key(item)); let r = have.get(item.id);
+    if (!r) { r = el("tr"); r.dataset.id = item.id; }
+    if (r.dataset.key !== k) { r.replaceChildren(...build(item).children); r.dataset.key = k; }
+    have.delete(item.id);
+    if (body.children[i] !== r) body.insertBefore(r, body.children[i] ?? null);
+  });
+  for (const r of have.values()) r.remove();
+}
+
+// "Reading: OCR" or "Waiting: OCR, 3rd in line"
+function place(d) {
+  for (const q of queues) {
+    if (q.running.some(r => r.id === d.id)) return ["work", "Reading: " + LANES[q.lane]];
+    const n = q.waiting.indexOf(d.id);
+    if (n >= 0) return ["wait", `Waiting: ${LANES[q.lane]}, no. ${n + 1}`];
+  }
+  return STATES[d.status];
+}
+
+function drawQueues() {
+  $("queues").replaceChildren(...queues.map(q => {
+    const box = el("div", null, "queue"), head = el("header"), list = el("ul");
+    head.append(el("h2", LANES[q.lane]), el("span", `${q.waiting.length} waiting`, "soft"));
+    for (const r of q.running.slice(0, 2)) { const li = el("li"); li.append(el("span", byId[r.id]?.filename ?? "–"), el("span", Math.round(r.seconds) + " s", "soft")); list.append(li); }
+    if (q.running.length > 2) list.lastChild.lastChild.textContent = `+${q.running.length - 2} more`;
+    if (!q.running.length) list.append(el("li", "Idle", "soft"));
+    box.append(head, list);
+    return box;
+  }));
+}
+
+function drawStats(data) {
+  const mean = k => { const l = docs.filter(d => d[k] != null); return l.length ? l.reduce((a, d) => a + d[k], 0) / l.length : null; }, a = data.accuracy;
+  const stats = [["Files", docs.length, `kept ${data.retention_days} days`], ["Average time", secs(mean("time_ms")), "per file"], ["Confidence", pct(mean("confidence")), "own estimate"],
+                 ["Test accuracy", a ? a.groups.all.accuracy + "%" : "–", a ? `on ${a.groups.all.documents} checked files` : "not measured yet"]];
+  $("stats").replaceChildren(...stats.map(([k, v, note]) => { const d = el("div"), dd = el("dd", v); dd.append(el("small", note)); d.append(el("dt", k), dd); return d; }));
+}
+
+const inTab = (d, t) => !t || (t === "working" ? working(d) : d.status === t);
+function drawRows() {
+  const q = $("search").value.trim().toLowerCase(), shown = docs.filter(d => d.filename.toLowerCase().includes(q) && inTab(d, tab));
+  const old = document.activeElement?.dataset?.tab;
+  $("tabs").replaceChildren(...Object.entries(TABS).map(([t, name]) => { const b = el("button", name); b.append(el("b", docs.filter(d => inTab(d, t)).length)); b.dataset.tab = t; b.ariaPressed = t === tab; b.onclick = () => { tab = t; drawRows(); }; return b; }));
+  if (old != null) $("tabs").querySelector(`[data-tab="${old}"]`)?.focus();
+  sync($("rows"), shown.slice(0, MAX_ROWS), d => [d, place(d)], d => {
+    const name = el("td", null, "name"), view = el("button", "View PDF + JSON", "btn small");
+    name.title = d.filename; name.append(link(d.id, d.filename)); view.onclick = () => show(d.id); view.ariaLabel = "View PDF and JSON of " + d.filename;
+    return row([name, state(place(d)), pages(d), METHODS[d.method], num(secs(d.time_ms)), num(pct(d.confidence)), d.api_viewed_at ? when(d.api_viewed_at) : "Not yet", when(d.uploaded_at), num(d.days_left), view]);
+  });
+  const empty = $("empty"); empty.hidden = shown.length > 0 && shown.length <= MAX_ROWS;
+  if (shown.length) empty.textContent = `Showing the newest ${MAX_ROWS} of ${shown.length}. Search to find older ones.`;
+  else if (docs.length) empty.textContent = "No file matches.";
+  else { const b = el("button", "Upload files", "btn"); b.onclick = () => $("input").click(); empty.replaceChildren(el("div", "No files yet. Drop PDF, JPG or PNG files anywhere on this page, or send them through the API."), b); }
+}
+
+function drawLog() {
+  const q = $("search").value.trim().toLowerCase(), name = l => byId[l.doc]?.filename ?? (l.doc ? "(deleted file)" : "service");
+  const shown = lines.filter(l => !q || `${name(l)} ${l.step} ${l.detail}`.toLowerCase().includes(q)).slice(-MAX_LINES).reverse();
+  sync($("lines"), shown, l => [name(l)], l => row([new Date(l.at).toLocaleTimeString(), byId[l.doc] ? link(l.doc, name(l)) : name(l), l.step, l.detail, num(l.ms == null ? "" : secs(l.ms))]));
+  $("log-count").textContent = shown.length ? `newest first, ${shown.length} ${shown.length === 1 ? "line" : "lines"}` : "empty";
+}
+
+// "Started 22:17, running 01:25", both hh:mm
+function drawClock(started) {
+  const from = new Date(started), min = Math.max(0, Math.floor((Date.now() - from) / 60000)), two = n => String(n).padStart(2, "0");
+  $("clock").replaceChildren("Started ", el("b", `${two(from.getHours())}:${two(from.getMinutes())}`), ", running ", el("b", `${two(Math.floor(min / 60))}:${two(min % 60)}`));
+  $("clock").title = "Service started " + when(started);
+}
+
+function drawLive(data) {
+  drawClock(data.started);
+  if (data.documents) { docs = data.documents; byId = Object.fromEntries(docs.map(d => [d.id, d])); }
+  const trimmed = data.log < seen.log;
+  if (trimmed) lines = [];
+  data.lines.forEach((l, i) => lines.push({...l, doc: l.id, id: data.log + ":" + i}));
+  lines = lines.slice(-3 * MAX_LINES);
+  queues = data.queues; limit = data.max_upload_mb; seen = {version: data.version, log: data.log};
+  drawQueues(); drawStats(data); drawRows(); if (data.documents || data.lines.length || trimmed) drawLog();
+  const busy = queues.reduce((a, q) => a + q.running.length + q.waiting.length, 0);
+  $("live").className = busy ? "live busy" : "live"; $("sub").textContent = busy ? `Live, ${files(busy)} in the queues` : "Live, nothing waiting";
+  return busy;
+}
+
+function drawDetail({meta, result, events}) {
+  $("title").textContent = meta.filename;
+  const facts = [`${meta.pages_read} of ${meta.pages_total} pages read`, METHODS[meta.method], meta.time_ms != null && secs(meta.time_ms), meta.confidence != null && `confidence ${pct(meta.confidence)}`];
+  $("facts").replaceChildren(state(STATES[meta.status]), ...facts.filter(Boolean).map(f => el("span", f)));
+  $("left").textContent = `Kept for ${meta.days_left} more days. ` + (meta.api_viewed_at ? `Read by the API on ${when(meta.api_viewed_at)}.` : "Not yet read by the API.");
+  $("json").textContent = result ? JSON.stringify(result, null, 2) : "Still being read…";
+  const flags = result?.metadata.flags ?? [];
+  $("flags").replaceChildren(...(flags.length ? flags.map(f => row([state(SEVERITY[f.severity]), f.field.replace("invoice_header.", ""), (REASONS[f.reason] ?? f.reason.replaceAll("_", " ")) + (f.detail ? ": " + f.detail : "")])) : [row([result ? "All checks passed." : "–"])]));
+  $("events").replaceChildren(...events.map(e => row([new Date(e.at).toLocaleTimeString(), e.step, e.detail, num(e.ms == null ? "" : secs(e.ms))])));
+}
+
+async function call(url, options) {
+  const r = await fetch(url, options);
+  if (!r.ok) throw Error((await r.json().catch(() => ({}))).detail ?? "Server error " + r.status);
+  return r.json();
+}
+
+async function refresh() {
+  clearTimeout(timer);
+  let wait = 2000;
+  try {
+    if (drawLive(await call(`/dashboard/live?version=${seen.version}&log=${seen.log}`))) wait = 1000;
+    failures = 0; $("stopped").hidden = true;
+  } catch (e) {
+    $("live").className = "live off"; $("sub").textContent = e instanceof TypeError ? "No connection" : e.message;
+    seen = {version: -1, log: 0}; lines = [];
+    // The service has stopped: this page ends with it. Browsers that do not let a page close its own tab show the notice.
+    if (e instanceof TypeError && ++failures >= 3) { $("stopped").hidden = false; if (failures === 3) { for (const d of document.querySelectorAll("dialog[open]")) d.close(); window.close(); } }
+  }
+  timer = setTimeout(refresh, wait);
+}
+
+async function refreshDetail(id) {              // until the file is finished or the popup shows something else
+  let again = true;
+  try {
+    const d = await call("/dashboard/documents/" + id);
+    if (open !== id) return;
+    drawDetail(d); again = working(d.meta);
+  } catch (e) { if (open !== id) return; $("title").textContent = e.message; again = e instanceof TypeError; }
+  if (again) setTimeout(() => open === id && refreshDetail(id), 1000);
+}
+
+// The address keeps the open file, so a link to it works. No new history entry: a tab with history cannot close itself.
+function show(id) {
+  open = id; history.replaceState(null, "", id ? "#" + id : location.pathname);
+  $("pdf").src = id ? `/dashboard/documents/${id}/pdf` : "about:blank";
+  for (const part of ["title", "facts", "left", "json", "flags", "events"]) $(part).replaceChildren();
+  if (id) { if (!$("detail").open) $("detail").showModal(); refreshDetail(id); }
+}
+const outside = (d, e) => { const b = d.getBoundingClientRect(); return e.target === d && (e.clientX < b.left || e.clientX > b.right || e.clientY < b.top || e.clientY > b.bottom); };
+$("detail").onclose = () => show(null);
+for (const d of [$("detail"), $("clear")]) d.addEventListener("click", e => { if (outside(d, e)) d.close(); });
+$("close").onclick = () => $("detail").close();
+$("copy").onclick = async () => { await navigator.clipboard.writeText($("json").textContent); $("copy").lastChild.textContent = "Copied"; setTimeout(() => $("copy").lastChild.textContent = "Copy JSON", 1500); };
+
+function toast(text, problems = [], part = null) {
+  const box = $("toast").firstChild; box.replaceChildren(el("b", text));
+  if (part != null) { const p = el("progress"); p.max = 1; p.value = part; box.append(p); }
+  if (problems.length) { const ul = el("ul"); ul.append(...problems.map(p => el("li", p))); box.append(ul); }
+  $("toast").hidden = false; clearTimeout(toast.timer);
+  if (part == null && !problems.length) toast.timer = setTimeout(() => $("toast").hidden = true, 4000);
+}
+$("toast").lastElementChild.onclick = () => $("toast").hidden = true;
+
+async function upload(list) {
+  const problems = [], todo = [...list].filter(f => {
+    const why = !/\.(pdf|jpe?g|png)$/i.test(f.name) ? "only PDF, JPG and PNG" : f.size > limit * 1e6 ? `larger than ${limit} MB` : !f.size ? "empty" : null;
+    if (why) problems.push(`${f.name}: ${why}`);
+    return !why;
+  });
+  const total = todo.length; let done = 0, sent = 0;
+  const send = async () => {
+    for (let f; f = todo.shift();) {
+      const body = new FormData(); body.append("file", f);
+      try { await call("/dashboard/documents", {method: "POST", headers: FROM_PAGE, body}); sent++; }
+      catch (e) { problems.push(`${f.name}: ${e instanceof TypeError ? "no connection" : e.message}`); }
+      toast(`Uploading, ${++done} of ${total}`, problems, done / total);
+    }
+  };
+  if (total) toast(`Uploading ${files(total)}`, problems, 0);
+  await Promise.all([send(), send(), send()]);
+  toast(`${files(sent)} uploaded` + (problems.length ? `, ${problems.length} not accepted` : ""), problems);
+  refresh();
+}
+$("pick").onclick = () => $("input").click();
+$("input").onchange = () => { upload($("input").files); $("input").value = ""; };
+let depth = 0; const hasFiles = e => e.dataTransfer?.types.includes("Files");
+addEventListener("dragenter", e => { if (hasFiles(e)) { depth++; $("drop").hidden = false; } });
+addEventListener("dragleave", e => { if (hasFiles(e) && --depth <= 0) { depth = 0; $("drop").hidden = true; } });
+addEventListener("dragover", e => { if (hasFiles(e)) e.preventDefault(); });
+addEventListener("drop", e => { if (hasFiles(e)) { e.preventDefault(); depth = 0; $("drop").hidden = true; upload(e.dataTransfer.files); } });
+
+const choices = ["c-files", "c-log", "c-models"], checkClear = () => $("c-go").disabled = !choices.some(c => $(c).checked);
+$("open-clear").onclick = () => {
+  const done = docs.filter(d => !working(d)), unread = done.filter(d => !d.api_viewed_at).length;
+  $("c-files-note").textContent = done.length ? `Deletes ${files(done.length)} from this computer's storage, PDF and JSON.` + (unread ? ` ${unread} of them were not yet read by the API.` : "") : "There are none.";
+  $("c-files").disabled = !done.length;
+  for (const c of choices) $(c).checked = false;
+  $("clear").returnValue = ""; checkClear(); $("clear").showModal();
+};
+for (const c of choices) $(c).onchange = checkClear;
+$("clear").onclose = async () => {
+  if ($("clear").returnValue !== "yes") return;
+  const want = {files: $("c-files").checked, log: $("c-log").checked, models: $("c-models").checked};
+  try { const r = await call("/dashboard/clear?" + new URLSearchParams(want), {method: "POST", headers: FROM_PAGE}); toast(want.files ? `${files(r.removed)} deleted` : "Cleared"); }
+  catch (e) { toast("Could not clear", [e instanceof TypeError ? "No connection to the service" : e.message]); }
+  refresh();
+};
+
+$("search").oninput = () => { drawRows(); drawLog(); };
+refresh();
+if (/^#[0-9a-f-]{36}$/.test(location.hash)) show(location.hash.slice(1));
+</script>
+</body>
+</html>

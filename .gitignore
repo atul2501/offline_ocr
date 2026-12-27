@@ -1,0 +1,13 @@
+.env
+.venv/
+.tools/
+data/
+logs/
+models/
+eval/truth/
+eval/reports/
+*.pdf
+__pycache__/
+*.egg-info/
+.pytest_cache/
+.DS_Store
