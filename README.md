@@ -1,7 +1,32 @@
 # Offline document OCR
 
-Upload a PDF, JPG or PNG, get JSON. Works with digital, scanned and handwritten documents in English and Hindi.
-Everything runs on your own computer: no internet, no database, no Ollama.
+Upload an invoice, bill or receipt as PDF, JPG or PNG and get its data as JSON: vendor, customer, number, dates, items, tax and total.
+It reads digital, scanned and handwritten documents in English and Hindi, from any supplier, without templates.
+
+- **Private:** everything runs on your own computer. The internet is needed only once, to install. No cloud, no database, no Ollama.
+- **API** with a key, for other programs. Each result can be read once.
+- **Dashboard** in the browser: upload files, watch them being read, see the PDF and its JSON side by side. Files are kept for 30 days.
+- **Light:** the AI model for handwriting needs about 2.5 GB of memory, so a Mac with 8 GB or a graphics card with 4 GB is enough. Without a
+  card it is slow.
+
+## How a file is read
+
+Every page goes to the fastest reader that can handle it. Only the first 4 pages are read.
+
+| Type | How | Time on an M1 Mac | Correct fields in our tests |
+|---|---|---|---|
+| Digital or plain text PDF | The text is taken straight from the PDF | under 1 s | 100% (49 real files) |
+| Printed scan or photo | OCR, English and Hindi | 1-3 s a page | 96% (4 real files) |
+| Handwritten | OCR, then a small AI model (Qwen3.5 2B) | 10-35 s | 93%, Hindi 75% (few files) |
+
+1. General rules find the fields by their labels, their place on the page and the sums, so an unknown supplier works too.
+2. The sums are checked: quantity x price = amount, items + tax = total.
+3. The AI model steps in by itself when a scan does not add up, when the total, number or date is missing, or when a word in a row was hard
+   to read. If the total of a digital bill cannot be found, it looks at that one too.
+4. The result is `completed`, or `needs_review` with the reason. Values are never corrected silently.
+
+The numbers come from a small set of documents, and a new layout can score lower. Check names on poor scans: if the sums are right,
+a misread letter is not noticed.
 
 ## Set up and run
 
@@ -50,7 +75,7 @@ Then put your company names into `.env` (`OWN_COMPANIES`) and run `./run.sh rest
 API key and settings on another computer, copy it yourself. Copying `models/` too saves the 2 GB download. Do not copy `.venv`, `data` or
 `logs`: `data` holds the invoices.
 
-Tested on a Mac. The NVIDIA, Linux and Windows parts have not run on a real computer yet.
+Fully tested on a Mac. On a Windows PC with an NVIDIA card the installation worked; reading files there is not tested yet, and neither is Linux.
 
 With a card the handwriting model runs on it and OCR on the processor, so that 4 GB are enough. With more memory OCR can use the card
 as well. After each deploy: `uv pip uninstall onnxruntime`, `uv pip install "onnxruntime-gpu[cuda,cudnn]"`, and `USE_CUDA=true` in `.env`.
@@ -130,6 +155,45 @@ see every invoice.
 Use a new `SEED` for bills the rules have never seen. `--keep FOLDER` keeps the PDFs. 200 bills take about 20 s.
 
 The dashboard shows the latest score.
+
+## Remove everything
+
+Python, packages, models, settings, logs and documents are all inside the project folder. Stop the service, then delete the folder.
+
+**This also deletes every uploaded invoice, every result and your API key. They cannot be brought back.** To keep the documents, copy `data`
+to another place first.
+
+Open a terminal in the project folder. The last line uses the folder's name, `offline_ocr` after a `git clone`.
+
+Mac, Linux:
+
+```bash
+./run.sh stop
+cd ..
+rm -rf offline_ocr
+```
+
+Windows, PowerShell:
+
+```powershell
+.\run stop
+cd ..
+Remove-Item offline_ocr -Recurse -Force
+```
+
+Windows, Command Prompt:
+
+```bat
+run stop
+cd ..
+rmdir /s /q offline_ocr
+```
+
+If Windows says that a file is in use, close every window that is open in the folder and try again. Git for Windows is a program of its own:
+if you installed it only for this, remove it under Settings > Apps.
+
+**Only free the disk space** and keep the documents and settings: stop the service and delete `.tools`, `.venv` and `models`.
+`./run.sh deploy` brings them back.
 
 ## Licence note
 
